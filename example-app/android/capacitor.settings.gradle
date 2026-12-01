@@ -9,5 +9,3 @@ project(':capacitor-splash-screen').projectDir = new File('../node_modules/.bun/
 include ':capgo-capacitor-ricoh360'
 project(':capgo-capacitor-ricoh360').projectDir = new File('../node_modules/.bun/@capgo+capacitor-ricoh360@file+..+3a7ef322fa77d354/node_modules/@capgo/capacitor-ricoh360/android')
 
-include ':capgo-capacitor-updater'
-project(':capgo-capacitor-updater').projectDir = new File('../node_modules/.bun/@capgo+capacitor-updater@8.54.2+2e013bd82127cb03/node_modules/@capgo/capacitor-updater/android')
