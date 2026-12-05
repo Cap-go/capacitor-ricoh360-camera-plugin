@@ -58,8 +58,11 @@ body {
   width: min(1120px, 100%);
   margin: 0 auto 2rem;
   display: grid;
-  /* One column on phones and folded covers, two columns on wide inner/tablet screens. */
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  /*
+   * One column on phones and folded covers, at most two columns on wide inner/tablet screens:
+   * each column is at least 22rem and at least half the row, so a third column never fits.
+   */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(22rem, calc((100% - 1rem) / 2))), 1fr));
   align-items: start;
   gap: 1rem;
 }
