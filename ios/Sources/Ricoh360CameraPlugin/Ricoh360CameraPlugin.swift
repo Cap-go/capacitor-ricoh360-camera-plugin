@@ -28,6 +28,15 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
     ]
 
     private var previewView: UIImageView?
+    // WebView appearance captured before the live preview made it transparent, restored on stop
+    // so the app keeps its configured / dynamic (light & dark) background instead of hard-coded white.
+    private var savedWebViewAppearance: WebViewAppearance?
+
+    private struct WebViewAppearance {
+        let isOpaque: Bool
+        let background: UIColor?
+        let scrollBackground: UIColor?
+    }
     private var cameraUrl: String = "http://192.168.1.1"
     private var httpStream: HttpStream?
     private var connection: NWConnection?
@@ -258,7 +267,14 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
                 self.previewView?.contentMode = cropPreview ? .scaleAspectFill : .scaleAspectFit
                 self.previewView?.clipsToBounds = cropPreview // Only clip bounds if cropping
 
-                // Make webview transparent
+                // Make webview transparent (remember the original look so stop can restore it)
+                if let webView = self.webView {
+                    self.savedWebViewAppearance = WebViewAppearance(
+                        isOpaque: webView.isOpaque,
+                        background: webView.backgroundColor,
+                        scrollBackground: webView.scrollView.backgroundColor
+                    )
+                }
                 self.webView?.isOpaque = false
                 self.webView?.backgroundColor = UIColor.clear
                 self.webView?.scrollView.backgroundColor = UIColor.clear
@@ -305,10 +321,13 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
             self.previewView?.removeFromSuperview()
             self.previewView = nil
 
-            // Revert webview transparency
-            self.webView?.isOpaque = true
-            self.webView?.backgroundColor = .white
-            self.webView?.scrollView.backgroundColor = .white
+            // Revert webview transparency to what it was before the preview started
+            if let saved = self.savedWebViewAppearance {
+                self.webView?.isOpaque = saved.isOpaque
+                self.webView?.backgroundColor = saved.background
+                self.webView?.scrollView.backgroundColor = saved.scrollBackground
+                self.savedWebViewAppearance = nil
+            }
 
             call.resolve(["preview": "Stopped"])
         }
