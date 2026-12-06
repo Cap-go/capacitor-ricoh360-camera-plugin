@@ -72,7 +72,7 @@ No plugin API was removed: the JavaScript API of v9 is the same as v8.
 The live preview re-lays out when the device folds or unfolds.
 
 - **iPhone Duo**: tested on the iPhone Duo simulator (iOS 27.2) on the folded cover screen, the unfolded inner screen, and through a live fold and unfold.
-- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: the preview follows the window size when the host activity handles `orientation|screenSize|smallestScreenSize|screenLayout` in `android:configChanges` (the Capacitor template declares them). If your activity is recreated instead, the plugin stops the stream cleanly. After the recreation, call `initialize` again with your camera URL (the new plugin instance starts with the default `http://192.168.1.1`), then call `livePreview`.
+- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: the preview follows the window size when the host activity handles `orientation|screenSize|smallestScreenSize|screenLayout|density` in `android:configChanges` (the Capacitor template declares them). If your activity is recreated instead, the plugin stops the stream cleanly. After the recreation, call `initialize` again with your camera URL (the new plugin instance starts with the default `http://192.168.1.1`), then call `livePreview`.
 
 ## Install
 
