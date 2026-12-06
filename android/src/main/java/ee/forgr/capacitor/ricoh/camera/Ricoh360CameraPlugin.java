@@ -36,6 +36,9 @@ public class Ricoh360CameraPlugin extends Plugin {
     private volatile boolean isStreaming = false;
     // The live-preview connection, so stopStream() can close it and end a read blocked on a stalled camera.
     private volatile HttpURLConnection streamConnection;
+    // Identifies the current stream; a stream only publishes or clears streamConnection while it owns it.
+    private final Object streamLock = new Object();
+    private volatile Object streamToken;
     private final byte[] startMarker = new byte[] { (byte) 0xFF, (byte) 0xD8 };
     private final byte[] endMarker = new byte[] { (byte) 0xFF, (byte) 0xD9 };
     private final int containerViewId = 20;
@@ -135,9 +138,13 @@ public class Ricoh360CameraPlugin extends Plugin {
     }
 
     private void stopStream() {
-        isStreaming = false;
-        HttpURLConnection connection = streamConnection;
-        streamConnection = null;
+        HttpURLConnection connection;
+        synchronized (streamLock) {
+            isStreaming = false;
+            streamToken = null;
+            connection = streamConnection;
+            streamConnection = null;
+        }
         if (connection != null) {
             // Closing the socket ends a blocked read even when interrupt() does not; do it off the
             // main thread because disconnect() can touch the network.
@@ -175,22 +182,26 @@ public class Ricoh360CameraPlugin extends Plugin {
     }
 
     private void startMJPEGStream() {
-        isStreaming = true;
+        final Object token = new Object();
+        synchronized (streamLock) {
+            streamToken = token;
+            isStreaming = true;
+        }
         streamThread = new Thread(() -> {
             HttpURLConnection connection = null;
             try {
                 URL url = new URL(cameraUrl + "/osc/commands/execute");
                 connection = (HttpURLConnection) url.openConnection();
-                streamConnection = connection;
-                if (!isStreaming) {
-                    return;
+                synchronized (streamLock) {
+                    if (streamToken != token || !isStreaming) {
+                        return;
+                    }
+                    streamConnection = connection;
                 }
                 connection.setRequestMethod("POST");
                 connection.setRequestProperty("Content-Type", "application/json; utf-8");
                 connection.setRequestProperty("Accept", "application/json");
                 connection.setDoOutput(true);
-                // Bound the connect; no read timeout, which would end a healthy stream between frames.
-                connection.setConnectTimeout(5000);
 
                 String jsonInputString = "{\"name\": \"camera.getLivePreview\"}";
                 try (OutputStream os = connection.getOutputStream()) {
@@ -198,7 +209,7 @@ public class Ricoh360CameraPlugin extends Plugin {
                     os.write(input, 0, input.length);
                 }
                 // stopStream() may have run before the socket connected, when disconnect() has no effect.
-                if (!isStreaming) {
+                if (streamToken != token || !isStreaming) {
                     return;
                 }
 
@@ -207,7 +218,7 @@ public class Ricoh360CameraPlugin extends Plugin {
                 byte[] data = new byte[8192];
                 int bytesRead;
 
-                while (isStreaming && (bytesRead = inputStream.read(data)) != -1) {
+                while (streamToken == token && isStreaming && (bytesRead = inputStream.read(data)) != -1) {
                     buffer.write(data, 0, bytesRead);
                     byte[] bufferData = buffer.toByteArray();
 
@@ -253,8 +264,10 @@ public class Ricoh360CameraPlugin extends Plugin {
                 }
             } finally {
                 if (connection != null) {
-                    if (streamConnection == connection) {
-                        streamConnection = null;
+                    synchronized (streamLock) {
+                        if (streamConnection == connection) {
+                            streamConnection = null;
+                        }
                     }
                     connection.disconnect();
                 }
