@@ -30,6 +30,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 ## Key features
 
+- **Foldable ready**: tested on iPhone Duo. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
 - **Connect**: `initialize()` with the camera URL.
 - **Capture**: `capturePicture()` takes a photo.
 - **Live preview**: `livePreview()` and `stopLivePreview()`.
@@ -65,6 +66,13 @@ npx cap sync
 Capacitor 9 needs Node.js 24+, iOS 16+ (Xcode 27) and Android minSdk 26 / compileSdk 37. Follow the official [Capacitor 9 update guide](https://capacitorjs.com/docs/updating/9-0) for the app side changes.
 
 No plugin API was removed: the JavaScript API of v9 is the same as v8.
+
+## Foldables, tablets and split screen
+
+The live preview re-lays out when the device folds or unfolds.
+
+- **iPhone Duo**: tested on the iPhone Duo simulator (iOS 27.2) on the folded cover screen, the unfolded inner screen, and through a live fold and unfold.
+- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: the preview follows the window size when the host activity handles `orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|navigation|density` in `android:configChanges` (the fold-related entries of the current Capacitor app template, which also lists `locale|uiMode`; only add `uiMode` if your app handles theme changes itself, and check projects created from older templates for missing entries). If your activity is recreated instead, the plugin stops the stream and closes its camera connection. After the recreation, call `initialize` again with your camera URL (the new plugin instance starts with the default `http://192.168.1.1`), then call `livePreview`.
 
 ## Install
 

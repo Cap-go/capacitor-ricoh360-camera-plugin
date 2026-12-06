@@ -12,6 +12,7 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.util.WebColor;
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
@@ -32,7 +33,12 @@ public class Ricoh360CameraPlugin extends Plugin {
     private String cameraUrl = "http://192.168.1.1";
     private ImageView previewView;
     private Thread streamThread;
-    private boolean isStreaming = false;
+    private volatile boolean isStreaming = false;
+    // The live-preview connection, so stopStream() can close it and end a read blocked on a stalled camera.
+    private volatile HttpURLConnection streamConnection;
+    // Identifies the current stream; a stream only publishes or clears streamConnection while it owns it.
+    private final Object streamLock = new Object();
+    private volatile Object streamToken;
     private final byte[] startMarker = new byte[] { (byte) 0xFF, (byte) 0xD8 };
     private final byte[] endMarker = new byte[] { (byte) 0xFF, (byte) 0xD9 };
     private final int containerViewId = 20;
@@ -84,15 +90,14 @@ public class Ricoh360CameraPlugin extends Plugin {
 
                 if (previewView == null) {
                     previewView = new ImageView(getContext());
-                    FrameLayout.LayoutParams params;
-                    if (cropPreview) {
-                        params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-                        params.gravity = android.view.Gravity.FILL;
-                        previewView.setAdjustViewBounds(true);
-                    } else {
-                        params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                        params.gravity = android.view.Gravity.CENTER;
-                    }
+                    // Always fill the container and let the scale type fit or crop the frame. A WRAP_CONTENT
+                    // preview is sized to the frame's pixel size, so on large screens (an unfolded foldable,
+                    // a tablet) it stays small instead of following the window when it is resized or folded.
+                    FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    );
+                    params.gravity = android.view.Gravity.CENTER;
                     previewView.setLayoutParams(params);
                     previewView.setScaleType(cropPreview ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
                     containerView.addView(previewView);
@@ -117,27 +122,82 @@ public class Ricoh360CameraPlugin extends Plugin {
     @PluginMethod
     public void stopLivePreview(PluginCall call) {
         getActivity().runOnUiThread(() -> {
-            isStreaming = false;
-            if (streamThread != null) {
-                streamThread.interrupt();
-                streamThread = null;
-            }
-            if (containerView != null) {
-                ((ViewGroup) getBridge().getWebView().getParent()).removeView(containerView);
-                getBridge().getWebView().setBackgroundColor(Color.WHITE);
-                containerView = null;
-                previewView = null;
-            }
+            teardownLivePreview();
             call.resolve(new JSObject().put("preview", "Stopped"));
         });
     }
 
+    @Override
+    protected void handleOnDestroy() {
+        // The activity can be destroyed and recreated (fold/unfold or rotation without configChanges).
+        // Stop the stream so it does not keep decoding frames into a view of the dead activity.
+        stopStream();
+        containerView = null;
+        previewView = null;
+        super.handleOnDestroy();
+    }
+
+    private void stopStream() {
+        HttpURLConnection connection;
+        synchronized (streamLock) {
+            isStreaming = false;
+            streamToken = null;
+            connection = streamConnection;
+            streamConnection = null;
+        }
+        if (connection != null) {
+            // Closing the socket ends a blocked read even when interrupt() does not; do it off the
+            // main thread because disconnect() can touch the network.
+            new Thread(connection::disconnect).start();
+        }
+        if (streamThread != null) {
+            streamThread.interrupt();
+            streamThread = null;
+        }
+    }
+
+    private void teardownLivePreview() {
+        stopStream();
+        if (containerView != null) {
+            ViewGroup parent = (ViewGroup) containerView.getParent();
+            if (parent != null) {
+                parent.removeView(containerView);
+            }
+            getBridge().getWebView().setBackgroundColor(webViewBackgroundColor(getBridge().getConfig().getBackgroundColor()));
+            containerView = null;
+            previewView = null;
+        }
+    }
+
+    /** The WebView background to restore after the preview: the configured backgroundColor, else WebView's default white. */
+    static int webViewBackgroundColor(String configuredColor) {
+        if (configuredColor != null) {
+            try {
+                return WebColor.parseColor(configuredColor);
+            } catch (IllegalArgumentException ignored) {
+                // fall through to the default
+            }
+        }
+        return Color.WHITE;
+    }
+
     private void startMJPEGStream() {
-        isStreaming = true;
+        final Object token = new Object();
+        synchronized (streamLock) {
+            streamToken = token;
+            isStreaming = true;
+        }
         streamThread = new Thread(() -> {
+            HttpURLConnection connection = null;
             try {
                 URL url = new URL(cameraUrl + "/osc/commands/execute");
-                HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+                connection = (HttpURLConnection) url.openConnection();
+                synchronized (streamLock) {
+                    if (streamToken != token || !isStreaming) {
+                        return;
+                    }
+                    streamConnection = connection;
+                }
                 connection.setRequestMethod("POST");
                 connection.setRequestProperty("Content-Type", "application/json; utf-8");
                 connection.setRequestProperty("Accept", "application/json");
@@ -148,13 +208,17 @@ public class Ricoh360CameraPlugin extends Plugin {
                     byte[] input = jsonInputString.getBytes("utf-8");
                     os.write(input, 0, input.length);
                 }
+                // stopStream() may have run before the socket connected, when disconnect() has no effect.
+                if (streamToken != token || !isStreaming) {
+                    return;
+                }
 
                 InputStream inputStream = connection.getInputStream();
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
                 byte[] data = new byte[8192];
                 int bytesRead;
 
-                while (isStreaming && (bytesRead = inputStream.read(data)) != -1) {
+                while (streamToken == token && isStreaming && (bytesRead = inputStream.read(data)) != -1) {
                     buffer.write(data, 0, bytesRead);
                     byte[] bufferData = buffer.toByteArray();
 
@@ -195,7 +259,18 @@ public class Ricoh360CameraPlugin extends Plugin {
                     }
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                if (isStreaming) {
+                    e.printStackTrace();
+                }
+            } finally {
+                if (connection != null) {
+                    synchronized (streamLock) {
+                        if (streamConnection == connection) {
+                            streamConnection = null;
+                        }
+                    }
+                    connection.disconnect();
+                }
             }
         });
         streamThread.start();
