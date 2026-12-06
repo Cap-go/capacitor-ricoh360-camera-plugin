@@ -189,11 +189,17 @@ public class Ricoh360CameraPlugin extends Plugin {
                 connection.setRequestProperty("Content-Type", "application/json; utf-8");
                 connection.setRequestProperty("Accept", "application/json");
                 connection.setDoOutput(true);
+                // Bound the connect; no read timeout, which would end a healthy stream between frames.
+                connection.setConnectTimeout(5000);
 
                 String jsonInputString = "{\"name\": \"camera.getLivePreview\"}";
                 try (OutputStream os = connection.getOutputStream()) {
                     byte[] input = jsonInputString.getBytes("utf-8");
                     os.write(input, 0, input.length);
+                }
+                // stopStream() may have run before the socket connected, when disconnect() has no effect.
+                if (!isStreaming) {
+                    return;
                 }
 
                 InputStream inputStream = connection.getInputStream();
