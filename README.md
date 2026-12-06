@@ -72,7 +72,7 @@ No plugin API was removed: the JavaScript API of v9 is the same as v8.
 The live preview re-lays out when the device folds or unfolds.
 
 - **iPhone Duo**: tested on the iPhone Duo simulator (iOS 27.2) on the folded cover screen, the unfolded inner screen, and through a live fold and unfold.
-- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: the preview follows the window size when the host activity handles `orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density` in `android:configChanges` (the list in the current Capacitor app template; projects created from older templates may lack some entries). If your activity is recreated instead, the plugin stops the stream and closes its camera connection. After the recreation, call `initialize` again with your camera URL (the new plugin instance starts with the default `http://192.168.1.1`), then call `livePreview`.
+- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: the preview follows the window size when the host activity handles `orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|navigation|density` in `android:configChanges` (the fold-related entries of the current Capacitor app template, which also lists `locale|uiMode`; only add `uiMode` if your app handles theme changes itself, and check projects created from older templates for missing entries). If your activity is recreated instead, the plugin stops the stream and closes its camera connection. After the recreation, call `initialize` again with your camera URL (the new plugin instance starts with the default `http://192.168.1.1`), then call `livePreview`.
 
 ## Install
 
