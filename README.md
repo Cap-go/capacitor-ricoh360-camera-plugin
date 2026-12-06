@@ -30,7 +30,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 
 ## Key features
 
-- **Foldable ready**: tested on iPhone Duo folded, unfolded and while folding. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
+- **Foldable ready**: tested on iPhone Duo. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
 - **Connect**: `initialize()` with the camera URL.
 - **Capture**: `capturePicture()` takes a photo.
 - **Live preview**: `livePreview()` and `stopLivePreview()`.
@@ -69,10 +69,10 @@ No plugin API was removed: the JavaScript API of v9 is the same as v8.
 
 ## Foldables, tablets and split screen
 
-The live preview stays correctly framed when the device folds or unfolds.
+The live preview re-lays out when the device folds or unfolds.
 
-- **iPhone Duo**: tested on the folded cover screen, the unfolded inner screen, and while folding and unfolding live.
-- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: The plugin follows the live window size instead of a size cached at launch.
+- **iPhone Duo**: tested on the iPhone Duo simulator (iOS 27.2) on the folded cover screen, the unfolded inner screen, and through a live fold and unfold.
+- **Android foldables (Galaxy Z Fold, Pixel Fold), tablets and multi-window**: the preview follows the window size when the host activity handles the fold `configChanges` (`screenSize|smallestScreenSize|screenLayout`, as the Capacitor template does). If your activity is recreated instead, the plugin stops the stream cleanly; call `livePreview` again after the recreation.
 
 ## Install
 
