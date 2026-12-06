@@ -34,6 +34,8 @@ public class Ricoh360CameraPlugin extends Plugin {
     private ImageView previewView;
     private Thread streamThread;
     private volatile boolean isStreaming = false;
+    // The live-preview connection, so stopStream() can close it and end a read blocked on a stalled camera.
+    private volatile HttpURLConnection streamConnection;
     private final byte[] startMarker = new byte[] { (byte) 0xFF, (byte) 0xD8 };
     private final byte[] endMarker = new byte[] { (byte) 0xFF, (byte) 0xD9 };
     private final int containerViewId = 20;
@@ -134,6 +136,13 @@ public class Ricoh360CameraPlugin extends Plugin {
 
     private void stopStream() {
         isStreaming = false;
+        HttpURLConnection connection = streamConnection;
+        streamConnection = null;
+        if (connection != null) {
+            // Closing the socket ends a blocked read even when interrupt() does not; do it off the
+            // main thread because disconnect() can touch the network.
+            new Thread(connection::disconnect).start();
+        }
         if (streamThread != null) {
             streamThread.interrupt();
             streamThread = null;
@@ -168,9 +177,14 @@ public class Ricoh360CameraPlugin extends Plugin {
     private void startMJPEGStream() {
         isStreaming = true;
         streamThread = new Thread(() -> {
+            HttpURLConnection connection = null;
             try {
                 URL url = new URL(cameraUrl + "/osc/commands/execute");
-                HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+                connection = (HttpURLConnection) url.openConnection();
+                streamConnection = connection;
+                if (!isStreaming) {
+                    return;
+                }
                 connection.setRequestMethod("POST");
                 connection.setRequestProperty("Content-Type", "application/json; utf-8");
                 connection.setRequestProperty("Accept", "application/json");
@@ -228,7 +242,16 @@ public class Ricoh360CameraPlugin extends Plugin {
                     }
                 }
             } catch (Exception e) {
-                e.printStackTrace();
+                if (isStreaming) {
+                    e.printStackTrace();
+                }
+            } finally {
+                if (connection != null) {
+                    if (streamConnection == connection) {
+                        streamConnection = null;
+                    }
+                    connection.disconnect();
+                }
             }
         });
         streamThread.start();
