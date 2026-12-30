@@ -1,9 +1,7 @@
 import CoreGraphics
 import Foundation
 
-#if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
-
-/// Lightweight HTTP MJPEG reader for direct `options["url"]` streaming on iOS.
+/// HTTP MJPEG reader shared by live preview and direct native surfaces.
 final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate {
     private static let startMarker = Data([0xFF, 0xD8])
     private static let endMarker = Data([0xFF, 0xD9])
@@ -14,7 +12,8 @@ final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate {
     private let onError: (Ricoh360DirectMJPEGStream, String) -> Void
     private let streamQueue = DispatchQueue(label: "app.capgo.ricoh360.mjpeg.stream", qos: .userInitiated)
     private var receivedFrame = false
-    private var deadline = DispatchTime.now()
+    // Start the budget at creation so it includes shared preview permission preflight.
+    private let deadline = DispatchTime.now() + 10
     private let delegateQueue: OperationQueue = {
         let queue = OperationQueue()
         queue.name = "app.capgo.ricoh360.mjpeg.session"
@@ -79,9 +78,9 @@ final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 10
             config.waitsForConnectivity = true
+            // Keep the finite default resource timeout. A 10s resource cap would also end healthy streams.
             session = URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
             // Bound connectivity waits and retries together while iOS prompts for local network access.
-            deadline = .now() + 10
             streamQueue.asyncAfter(deadline: deadline) { [weak self] in
                 guard let self, !self.receivedFrame else { return }
                 self.finish("Timed out waiting for the first MJPEG frame")
@@ -181,5 +180,3 @@ final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate {
         onFrame(self, image)
     }
 }
-
-#endif
