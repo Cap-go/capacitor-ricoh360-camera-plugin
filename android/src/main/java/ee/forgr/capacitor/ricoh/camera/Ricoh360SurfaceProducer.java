@@ -428,7 +428,12 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
                 byte[] jpegBytes = Arrays.copyOfRange(data, startIndex, frameEndExclusive);
                 Bitmap bitmap = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.length, decodeOptions);
                 if (bitmap != null) {
-                    enqueueBitmap(bitmap);
+                    synchronized (streamLock) {
+                        if (directStreamToken != token) {
+                            return;
+                        }
+                        enqueueBitmap(bitmap);
+                    }
                 }
                 offset = frameEndExclusive;
             }

@@ -1,5 +1,4 @@
-import { NativeSurfaceClient } from '@capgo/capacitor-native-surface';
-import type { SurfaceTelemetry } from '@capgo/capacitor-native-surface';
+import type { NativeSurfaceClient, SurfaceTelemetry } from '@capgo/capacitor-native-surface';
 
 export type Ricoh360PreviewSurfaceFit = 'fill' | 'contain' | 'cover';
 
@@ -48,7 +47,8 @@ export interface Ricoh360PreviewSurfaceOptions {
   /**
    * Run WebSocket + WebCodecs + WebGL2 decoding inside an OffscreenCanvas worker when supported.
    *
-   * @default true
+   * A transferred canvas cannot be restarted. Use a fresh canvas for each worker session.
+   * @default false
    */
   useWorker?: boolean;
   /**
@@ -94,7 +94,7 @@ export class Ricoh360PreviewSurface {
   private client: NativeSurfaceClient | null = null;
   private _url: string | undefined;
   private _method: 'POST' | 'GET' | undefined;
-  private _running = false;
+  private lifecycle: Promise<void> = Promise.resolve();
   private _lastTelemetry: SurfaceTelemetry | null = null;
 
   constructor(canvas: HTMLCanvasElement, options: Ricoh360PreviewSurfaceOptions = {}) {
@@ -106,7 +106,7 @@ export class Ricoh360PreviewSurface {
   }
 
   public get isRunning(): boolean {
-    return this._running;
+    return this.client !== null;
   }
 
   public get url(): string | undefined {
@@ -117,15 +117,27 @@ export class Ricoh360PreviewSurface {
     return this._lastTelemetry;
   }
 
-  public async start(): Promise<void> {
-    if (this._running) {
+  private schedule(operation: () => Promise<void>): Promise<void> {
+    const result = this.lifecycle.then(operation);
+    // Keep later operations usable after a failed start or stop.
+    this.lifecycle = result.catch(() => undefined);
+    return result;
+  }
+
+  public start(): Promise<void> {
+    return this.schedule(() => this.startClient());
+  }
+
+  private async startClient(): Promise<void> {
+    if (this.client) {
       return;
     }
-    this._running = true;
-
+    const { NativeSurfaceClient } = await import('@capgo/capacitor-native-surface');
     const producerOptions: Record<string, string> = {
       ...this.options.options,
       fit: this.options.fit ?? 'fill',
+      sourceWidth: String(this.options.width == null),
+      sourceHeight: String(this.options.height == null),
     };
     if (this._url) {
       producerOptions.url = this._url;
@@ -134,53 +146,52 @@ export class Ricoh360PreviewSurface {
       producerOptions.method = this._method;
     }
 
+    const client = new NativeSurfaceClient(this.canvas, {
+      surfaceId: this.surfaceId,
+      producer: 'ricoh360-preview',
+      width: this.options.width,
+      height: this.options.height,
+      fps: this.options.fps ?? 30,
+      bitrate: this.options.bitrate ?? 8_000_000,
+      alpha: false,
+      useWorker: this.options.useWorker ?? false,
+      forwardInput: this.options.forwardInput ?? false,
+      autoResize: this.options.autoResize ?? false,
+      options: producerOptions,
+      onTelemetry: (stats) => {
+        this._lastTelemetry = stats;
+        this.options.onTelemetry?.(stats);
+      },
+      onError: (err) => {
+        this.options.onError?.(err);
+      },
+    });
     try {
-      const client = new NativeSurfaceClient(this.canvas, {
-        surfaceId: this.surfaceId,
-        producer: 'ricoh360-preview',
-        width: this.options.width,
-        height: this.options.height,
-        fps: this.options.fps ?? 30,
-        bitrate: this.options.bitrate ?? 8_000_000,
-        alpha: false,
-        useWorker: this.options.useWorker ?? true,
-        forwardInput: this.options.forwardInput ?? false,
-        autoResize: this.options.autoResize ?? false,
-        options: producerOptions,
-        onTelemetry: (stats) => {
-          this._lastTelemetry = stats;
-          this.options.onTelemetry?.(stats);
-        },
-        onError: (err) => {
-          this.options.onError?.(err);
-        },
-      });
-      this.client = client;
       await client.start();
+      this.client = client;
     } catch (error) {
-      this._running = false;
-      this.client = null;
+      try {
+        await client.stop();
+      } catch {
+        // Preserve the startup error even if releasing the partial pipeline fails.
+      }
       throw error;
     }
   }
 
-  public async stop(): Promise<void> {
-    if (!this._running && !this.client) {
-      return;
-    }
-    this._running = false;
-
-    if (this.client) {
-      const activeClient = this.client;
+  public stop(): Promise<void> {
+    return this.schedule(async () => {
+      const client = this.client;
       this.client = null;
-      await activeClient.stop();
-    }
+      await client?.stop();
+    });
   }
 
   /**
    * Connect or switch the producer's direct HTTP MJPEG stream URL.
    */
   public async setUrl(url: string, method?: 'POST' | 'GET'): Promise<void> {
+    await this.lifecycle;
     this._url = url;
     this._method = method;
 
@@ -198,6 +209,7 @@ export class Ricoh360PreviewSurface {
    * from `Ricoh360Camera.livePreview()`.
    */
   public async disconnectStream(): Promise<void> {
+    await this.lifecycle;
     this._url = undefined;
     this._method = undefined;
 
@@ -211,6 +223,7 @@ export class Ricoh360PreviewSurface {
    */
   public async refresh(): Promise<void> {
     if (this.client) {
+      this.client.requestKeyFrame();
       await this.client.sendCommand('refresh');
     }
   }

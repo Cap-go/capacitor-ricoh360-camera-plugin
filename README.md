@@ -59,7 +59,7 @@ The most complete doc is available here: https://capgo.app/docs/plugins/ricoh360
 v9 of `@capgo/capacitor-ricoh360` targets Capacitor 9. Update Capacitor and this plugin together, then sync the native projects:
 
 ```bash
-npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-ricoh360@^9.0.0
+npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-ricoh360@^9.0.0 @capgo/capacitor-native-surface@^9.0.0
 npx cap sync
 ```
 
@@ -88,14 +88,16 @@ Then use the following prompt:
 Use the `capacitor-plugins` skill from `cap-go/capacitor-skills` to install the `@capgo/capacitor-ricoh360` plugin in my project.
 ```
 
-If you prefer Manual Setup, install the plugin by running the following commands and follow the platform-specific instructions below:
+For new installs and upgrades, add both plugins as direct app dependencies so Capacitor sync can register the Android project and local iOS pod.
 
 ```bash
-npm install @capgo/capacitor-ricoh360
+npm install @capgo/capacitor-ricoh360 @capgo/capacitor-native-surface@^9.0.0
 npx cap sync
 ```
 
 ## GPU-to-Canvas Live Preview (`Ricoh360PreviewSurface`)
+
+For script tags, load the native-surface bundle before starting a canvas preview. Worker mode is opt-in. With `useWorker: true`, use a fresh canvas for each session because transferring a canvas is irreversible.
 
 Use `Ricoh360PreviewSurface` (powered by `@capgo/capacitor-native-surface`, Mode A `ricoh360-preview` producer) to render decoded Ricoh Theta MJPEG live preview frames directly into a standard DOM `<canvas>` without making the WebView transparent. This enables CSS clipping, modals/overlays on top of the preview, and WebGL 360° projection in the DOM.
 

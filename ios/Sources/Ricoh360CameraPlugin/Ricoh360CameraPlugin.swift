@@ -62,7 +62,7 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
     override init() {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 5
-        config.waitsForConnectivity = true
+        config.waitsForConnectivity = false
         self.session = URLSession(configuration: config, delegate: nil, delegateQueue: OperationQueue.main)
         super.init()
     }
@@ -153,7 +153,7 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
 
                 let config = URLSessionConfiguration.default
                 config.timeoutIntervalForRequest = 5
-                config.waitsForConnectivity = true
+                config.waitsForConnectivity = false
 
                 plugin?.requestLocalNetworkPermission { [weak self] granted in
                     guard let self = self else { return }
@@ -316,23 +316,30 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
             var request = URLRequest(url: url)
             request.httpMethod = "POST"
 
-            self.httpStream = HttpStream(request: request, plugin: self)
-            self.httpStream?.startLivePreview { [weak self] (image: UIImage?, _: Error?) in
-                guard let self = self else { return }
-                if let image = image {
+            self.endPreviewStream()
+            let stream = HttpStream(request: request, plugin: self)
+            self.httpStream = stream
+            stream.startLivePreview { [weak self, weak stream] image, _ in
+                guard let image else { return }
+                DispatchQueue.main.async {
+                    guard let self, let stream, self.httpStream === stream else { return }
                     Ricoh360FrameBus.shared.publish(image: image)
-                    DispatchQueue.main.async {
-                        self.previewView?.image = image
-                    }
+                    self.previewView?.image = image
                 }
             }
         }
         call.resolve(["preview": "Started"])
     }
 
+    private func endPreviewStream() {
+        httpStream?.stopLivePreview()
+        httpStream = nil
+        Ricoh360FrameBus.shared.clearLatestFrame()
+    }
+
     @objc func stopLivePreview(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            self.httpStream?.stopLivePreview()
+            self.endPreviewStream()
             self.previewView?.removeFromSuperview()
             self.previewView = nil
 

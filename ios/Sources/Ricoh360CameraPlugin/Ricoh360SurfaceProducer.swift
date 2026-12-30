@@ -40,7 +40,7 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
     private var poolHeight = 0
 
     deinit {
-        stop()
+        detachSources()
     }
 
     public func start(config: NativeSurfaceConfig, sink: NativeSurfaceSink) throws {
@@ -71,7 +71,7 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         }
     }
 
-    public func stop() {
+    private func detachSources() {
         stateLock.lock()
         isStopped = true
         let listenerId = busListenerId
@@ -88,7 +88,10 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
             Ricoh360FrameBus.shared.removeListener(listenerId)
         }
         stream?.stop()
+    }
 
+    public func stop() {
+        detachSources()
         renderQueue.async { [weak self] in
             self?.pixelBufferPool = nil
             self?.poolWidth = 0
@@ -124,23 +127,23 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
     }
 
     private func startDirectStream(urlString: String, method: String?) {
-        stopDirectStream()
         guard let request = buildStreamRequest(urlString: urlString, method: method) else {
             return
         }
 
-        let stream = Ricoh360DirectMJPEGStream(request: request) { [weak self] cgImage in
-            self?.enqueueFrame(cgImage)
+        let stream = Ricoh360DirectMJPEGStream(request: request) { [weak self] source, cgImage in
+            self?.enqueueFrame(cgImage, source: source)
         }
         stateLock.lock()
         if isStopped {
             stateLock.unlock()
             return
         }
+        let previous = directStream
         directStream = stream
-        stateLock.unlock()
-
         stream.start()
+        stateLock.unlock()
+        previous?.stop()
     }
 
     private func stopDirectStream() {
@@ -188,9 +191,9 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         return req
     }
 
-    private func enqueueFrame(_ cgImage: CGImage) {
+    private func enqueueFrame(_ cgImage: CGImage, source: Ricoh360DirectMJPEGStream? = nil) {
         stateLock.lock()
-        guard !isStopped else {
+        guard !isStopped, source == nil || source === directStream else {
             stateLock.unlock()
             return
         }
@@ -211,7 +214,7 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
     private func drainFrames() {
         while true {
             stateLock.lock()
-            guard !isStopped, let image = pendingImage, let activeSink = sink else {
+            guard !isStopped, let image = pendingImage, let activeSink = sink, let config else {
                 isDraining = false
                 pendingImage = nil
                 stateLock.unlock()
@@ -220,15 +223,18 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
             pendingImage = nil
             stateLock.unlock()
 
-            if let pixelBuffer = makePixelBuffer(from: image) {
+            if let pixelBuffer = makePixelBuffer(from: image, config: config) {
                 activeSink.pushPixelBuffer(pixelBuffer, presentationTimeMs: CACurrentMediaTime() * 1000.0)
             }
         }
     }
 
-    private func makePixelBuffer(from cgImage: CGImage) -> CVPixelBuffer? {
-        let width = max(64, (cgImage.width / 2) * 2)
-        let height = max(64, (cgImage.height / 2) * 2)
+    private func makePixelBuffer(from cgImage: CGImage, config: NativeSurfaceConfig) -> CVPixelBuffer? {
+        // The JS client supplies canvas dimensions even when the caller omitted a size.
+        let targetWidth = config.options["sourceWidth"] == "true" ? cgImage.width : config.width
+        let targetHeight = config.options["sourceHeight"] == "true" ? cgImage.height : config.height
+        let width = max(64, (targetWidth / 2) * 2)
+        let height = max(64, (targetHeight / 2) * 2)
         guard let pixelBuffer = allocatePixelBuffer(width: width, height: height) else {
             return nil
         }
@@ -292,7 +298,7 @@ private final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate 
     private static let maxBufferBytes = 8 * 1024 * 1024
 
     private let request: URLRequest
-    private let onFrame: (CGImage) -> Void
+    private let onFrame: (Ricoh360DirectMJPEGStream, CGImage) -> Void
     private let decodeQueue = DispatchQueue(label: "app.capgo.ricoh360.mjpeg.decode", qos: .userInitiated)
     private let delegateQueue: OperationQueue = {
         let queue = OperationQueue()
@@ -305,7 +311,7 @@ private final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate 
     private var task: URLSessionDataTask?
     private var buffer = Data()
 
-    init(request: URLRequest, onFrame: @escaping (CGImage) -> Void) {
+    init(request: URLRequest, onFrame: @escaping (Ricoh360DirectMJPEGStream, CGImage) -> Void) {
         self.request = request
         self.onFrame = onFrame
         super.init()
@@ -314,7 +320,7 @@ private final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate 
     func start() {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 10
-        config.waitsForConnectivity = true
+        config.waitsForConnectivity = false
         let session = URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
         self.session = session
         let dataTask = session.dataTask(with: request)
@@ -384,7 +390,7 @@ private final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate 
                   ) else {
                 return
             }
-            self.onFrame(cgImage)
+            self.onFrame(self, cgImage)
         }
     }
 }

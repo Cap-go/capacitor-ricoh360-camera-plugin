@@ -156,6 +156,7 @@ public class Ricoh360CameraPlugin extends Plugin {
         synchronized (streamLock) {
             isStreaming = false;
             streamToken = null;
+            Ricoh360FrameBus.clearLatestFrame();
             connection = streamConnection;
             streamConnection = null;
         }
@@ -259,7 +260,7 @@ public class Ricoh360CameraPlugin extends Plugin {
                     // Process frame if we have both markers
                     if (startIndex != -1 && endIndex != -1) {
                         byte[] imageData = Arrays.copyOfRange(bufferData, startIndex, endIndex + 1);
-                        processFrame(imageData);
+                        processFrame(imageData, token);
 
                         // Keep remaining data after end marker
                         if (endIndex + 1 < bufferData.length) {
@@ -290,16 +291,21 @@ public class Ricoh360CameraPlugin extends Plugin {
         streamThread.start();
     }
 
-    private void processFrame(byte[] imageData) {
+    private void processFrame(byte[] imageData, Object token) {
         try {
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inPreferredConfig = Bitmap.Config.ARGB_8888;
 
             final Bitmap bitmap = BitmapFactory.decodeByteArray(imageData, 0, imageData.length, options);
             if (bitmap != null) {
-                Ricoh360FrameBus.publish(bitmap);
+                synchronized (streamLock) {
+                    if (streamToken != token) {
+                        return;
+                    }
+                    Ricoh360FrameBus.publish(bitmap);
+                }
                 getActivity().runOnUiThread(() -> {
-                    if (previewView != null) {
+                    if (streamToken == token && previewView != null) {
                         previewView.setImageBitmap(bitmap);
                     }
                 });

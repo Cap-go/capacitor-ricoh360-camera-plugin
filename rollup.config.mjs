@@ -7,8 +7,17 @@ export default {
       name: 'capacitorRicoh360Camera',
       globals: {
         '@capacitor/core': 'capacitorExports',
-        '@capgo/capacitor-native-surface': 'capacitorNativeSurface',
       },
+      plugins: [
+        {
+          name: 'lazy-native-surface-global',
+          renderDynamicImport({ targetModuleId }) {
+            if (targetModuleId === '@capgo/capacitor-native-surface') {
+              return { left: 'Promise.resolve(globalThis.capacitorNativeSurface ?? import(', right: '))' };
+            }
+          },
+        },
+      ],
       sourcemap: true,
       inlineDynamicImports: true,
     },

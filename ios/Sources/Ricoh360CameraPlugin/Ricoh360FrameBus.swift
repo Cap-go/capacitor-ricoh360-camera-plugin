@@ -45,6 +45,12 @@ public final class Ricoh360FrameBus {
         }
     }
 
+    func clearLatestFrame() {
+        lock.lock()
+        cachedLatestFrame = nil
+        lock.unlock()
+    }
+
     public func latestFrame() -> CGImage? {
         lock.lock()
         defer { lock.unlock() }

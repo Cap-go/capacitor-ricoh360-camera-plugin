@@ -30,6 +30,10 @@ public final class Ricoh360FrameBus {
         LISTENERS.remove(listener);
     }
 
+    static void clearLatestFrame() {
+        latestFrame = null;
+    }
+
     public static void publish(@Nullable Bitmap bitmap) {
         if (bitmap == null || bitmap.isRecycled()) {
             return;
