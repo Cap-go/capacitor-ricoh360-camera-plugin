@@ -77,7 +77,8 @@ final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate {
         streamQueue.async { [self] in
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 10
-            config.waitsForConnectivity = true
+            // Let the bounded retry loop handle connectivity errors before the first-frame deadline.
+            config.waitsForConnectivity = false
             // Keep the finite default resource timeout. A 10s resource cap would also end healthy streams.
             session = URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
             // Bound connectivity waits and retries together while iOS prompts for local network access.
