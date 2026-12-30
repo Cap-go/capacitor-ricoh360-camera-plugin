@@ -2,10 +2,16 @@ import type { NativeSurfaceClient, SurfaceTelemetry } from '@capgo/capacitor-nat
 
 export type Ricoh360PreviewSurfaceFit = 'fill' | 'contain' | 'cover';
 
+export interface Ricoh360StreamStatus {
+  state: 'idle' | 'connecting' | 'streaming' | 'error';
+  error?: string;
+}
+
 export interface Ricoh360PreviewSurfaceOptions {
   /**
    * Optional Ricoh Theta camera base URL (for example `'http://192.168.1.1'`) or a direct
-   * HTTP MJPEG stream URL. When omitted, frames are received from `Ricoh360Camera.livePreview()`.
+   * HTTP MJPEG stream URL. Omit to share frames from `Ricoh360Camera.livePreview()`.
+   * In shared mode set `displayInFront: false` so the legacy native view stays behind the canvas.
    */
   url?: string;
   /**
@@ -59,6 +65,7 @@ export interface Ricoh360PreviewSurfaceOptions {
   forwardInput?: boolean;
   /**
    * Automatically send resize packets on canvas CSS resize.
+   * On iOS this overrides source sizing. Android keeps the encoder size fixed until restart.
    * Defaults to `false` so incoming Ricoh 360° frame dimensions stay stable.
    *
    * @default false
@@ -73,7 +80,7 @@ export interface Ricoh360PreviewSurfaceOptions {
    */
   onTelemetry?: (stats: SurfaceTelemetry) => void;
   /**
-   * Called on transport or decoder error.
+   * Called for surface transport or decoder errors. Use `getStatus()` for camera stream errors.
    */
   onError?: (error: Error) => void;
 }
@@ -82,7 +89,7 @@ export interface Ricoh360PreviewSurfaceOptions {
  * GPU-to-Canvas live 360° preview surface powered by `@capgo/capacitor-native-surface` (Mode A).
  *
  * Streams hardware-encoded Ricoh Theta MJPEG live preview frames directly into a standard DOM
- * `<canvas>` (`producer: 'ricoh360-preview'`), eliminating the transparent-WebView hack and
+ * `<canvas>` (`producer: 'ricoh360-preview'`). Direct URL mode avoids a transparent WebView,
  * enabling CSS clipping, modals, overlays, and WebGL 360° sphere projection in the DOM.
  */
 export class Ricoh360PreviewSurface {
@@ -189,19 +196,47 @@ export class Ricoh360PreviewSurface {
 
   /**
    * Connect or switch the producer's direct HTTP MJPEG stream URL.
+   * `connected` indicates native acceptance. Before start, a valid URL is saved and returns false.
    */
-  public async setUrl(url: string, method?: 'POST' | 'GET'): Promise<void> {
+  public async setUrl(url: string, method?: 'POST' | 'GET'): Promise<{ connected: boolean }> {
     await this.lifecycle;
-    this._url = url;
-    this._method = method;
+    url = url.trim();
+    try {
+      const parsed = new URL(url);
+      if (!['http:', 'https:'].includes(parsed.protocol) || !/^https?:\/\/[^/]/i.test(url)) {
+        return { connected: false };
+      }
+    } catch {
+      return { connected: false };
+    }
 
     if (this.client) {
       const payload: Record<string, string> = { url };
       if (method) {
         payload.method = method;
       }
-      await this.client.sendCommand('setUrl', payload);
+      const { result } = await this.client.sendCommand('setUrl', payload);
+      if (result?.connected !== true) {
+        return { connected: false };
+      }
     }
+    this._url = url;
+    this._method = method;
+    return { connected: this.client !== null };
+  }
+
+  /** Direct camera stream status, independent of shared preview frames. */
+  public async getStatus(): Promise<Ricoh360StreamStatus> {
+    await this.lifecycle;
+    if (!this.client) {
+      return { state: 'idle' };
+    }
+    const { result } = await this.client.sendCommand('getStatus');
+    const state = result?.state;
+    if (state === 'idle' || state === 'connecting' || state === 'streaming' || state === 'error') {
+      return typeof result?.error === 'string' ? { state, error: result.error } : { state };
+    }
+    throw new Error('Direct stream status unavailable');
   }
 
   /**

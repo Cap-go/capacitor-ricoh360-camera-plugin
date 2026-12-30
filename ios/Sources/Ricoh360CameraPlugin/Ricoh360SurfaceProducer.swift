@@ -26,7 +26,10 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
     private let stateLock = NSLock()
 
     private weak var sink: NativeSurfaceSink?
-    private var config: NativeSurfaceConfig?
+    private var targetWidth: Int?
+    private var targetHeight: Int?
+    private var streamState = "idle"
+    private var streamError: String?
     private var busListenerId: UUID?
     private var directStream: Ricoh360DirectMJPEGStream?
 
@@ -47,7 +50,8 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         stop()
 
         stateLock.lock()
-        self.config = config
+        targetWidth = config.options["sourceWidth"] == "true" ? nil : config.width
+        targetHeight = config.options["sourceHeight"] == "true" ? nil : config.height
         self.sink = sink
         self.isStopped = false
         self.isDraining = false
@@ -67,7 +71,12 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
 
         if let urlString = config.options["url"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !urlString.isEmpty {
-            startDirectStream(urlString: urlString, method: config.options["method"])
+            if !startDirectStream(urlString: urlString, method: config.options["method"]) {
+                stateLock.lock()
+                streamState = "error"
+                streamError = "Invalid stream URL"
+                stateLock.unlock()
+            }
         }
     }
 
@@ -81,7 +90,8 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         pendingImage = nil
         lastSubmittedImage = nil
         sink = nil
-        config = nil
+        streamState = "idle"
+        streamError = nil
         stateLock.unlock()
 
         if let listenerId {
@@ -103,11 +113,16 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         switch command {
         case "setUrl", "connect":
             guard let urlString = payload["url"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !urlString.isEmpty else {
+                  startDirectStream(urlString: urlString, method: payload["method"]) else {
                 return ["connected": false]
             }
-            startDirectStream(urlString: urlString, method: payload["method"])
             return ["connected": true, "url": urlString]
+        case "getStatus":
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            var status = ["state": streamState]
+            status["error"] = streamError
+            return status
         case "disconnect", "stopStream":
             stopDirectStream()
             return ["connected": false]
@@ -126,69 +141,44 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         }
     }
 
-    private func startDirectStream(urlString: String, method: String?) {
-        guard let request = buildStreamRequest(urlString: urlString, method: method) else {
-            return
+    private func startDirectStream(urlString: String, method: String?) -> Bool {
+        guard let request = Ricoh360DirectMJPEGStream.buildStreamRequest(urlString: urlString, method: method) else {
+            return false
         }
 
-        let stream = Ricoh360DirectMJPEGStream(request: request) { [weak self] source, cgImage in
+        let stream = Ricoh360DirectMJPEGStream(request: request, onError: { [weak self] source, error in
+            guard let self else { return }
+            self.stateLock.lock()
+            defer { self.stateLock.unlock() }
+            guard source === self.directStream else { return }
+            self.streamState = "error"
+            self.streamError = error
+        }, onFrame: { [weak self] source, cgImage in
             self?.enqueueFrame(cgImage, source: source)
-        }
+        })
         stateLock.lock()
         if isStopped {
             stateLock.unlock()
-            return
+            return false
         }
         let previous = directStream
         directStream = stream
+        streamState = "connecting"
+        streamError = nil
         stream.start()
         stateLock.unlock()
         previous?.stop()
+        return true
     }
 
     private func stopDirectStream() {
         stateLock.lock()
         let stream = directStream
         directStream = nil
+        streamState = "idle"
+        streamError = nil
         stateLock.unlock()
         stream?.stop()
-    }
-
-    private func buildStreamRequest(urlString: String, method: String?) -> URLRequest? {
-        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let initialUrl = URL(string: trimmed) else { return nil }
-
-        let explicitMethod = method?.uppercased()
-        let normalizedPath = initialUrl.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let isOscRoot = normalizedPath.isEmpty
-        let isOscExecute = normalizedPath.hasSuffix("osc/commands/execute")
-
-        if explicitMethod == "GET" {
-            var req = URLRequest(url: initialUrl)
-            req.httpMethod = "GET"
-            return req
-        }
-
-        if isOscRoot || isOscExecute {
-            let targetUrl: URL
-            if isOscRoot {
-                let base = trimmed.hasSuffix("/") ? String(trimmed.dropLast()) : trimmed
-                guard let oscUrl = URL(string: "\(base)/osc/commands/execute") else { return nil }
-                targetUrl = oscUrl
-            } else {
-                targetUrl = initialUrl
-            }
-            var req = URLRequest(url: targetUrl)
-            req.httpMethod = "POST"
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue("application/json", forHTTPHeaderField: "Accept")
-            req.httpBody = try? JSONEncoder().encode(["name": "camera.getLivePreview"])
-            return req
-        }
-
-        var req = URLRequest(url: initialUrl)
-        req.httpMethod = explicitMethod ?? "GET"
-        return req
     }
 
     private func enqueueFrame(_ cgImage: CGImage, source: Ricoh360DirectMJPEGStream? = nil) {
@@ -196,6 +186,10 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         guard !isStopped, source == nil || source === directStream else {
             stateLock.unlock()
             return
+        }
+        if source != nil {
+            streamState = "streaming"
+            streamError = nil
         }
         pendingImage = cgImage
         lastSubmittedImage = cgImage
@@ -211,30 +205,40 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         }
     }
 
+    public func resize(width: Int, height: Int) {
+        guard width > 0, height > 0 else { return }
+        stateLock.lock()
+        targetWidth = width
+        targetHeight = height
+        stateLock.unlock()
+    }
+
     private func drainFrames() {
         while true {
             stateLock.lock()
-            guard !isStopped, let image = pendingImage, let activeSink = sink, let config else {
+            guard !isStopped, let image = pendingImage, let activeSink = sink else {
                 isDraining = false
                 pendingImage = nil
                 stateLock.unlock()
                 return
             }
+            let width = targetWidth
+            let height = targetHeight
             pendingImage = nil
             stateLock.unlock()
 
-            if let pixelBuffer = makePixelBuffer(from: image, config: config) {
+            if let pixelBuffer = makePixelBuffer(from: image, targetWidth: width, targetHeight: height) {
                 activeSink.pushPixelBuffer(pixelBuffer, presentationTimeMs: CACurrentMediaTime() * 1000.0)
             }
         }
     }
 
-    private func makePixelBuffer(from cgImage: CGImage, config: NativeSurfaceConfig) -> CVPixelBuffer? {
-        // The JS client supplies canvas dimensions even when the caller omitted a size.
-        let targetWidth = config.options["sourceWidth"] == "true" ? cgImage.width : config.width
-        let targetHeight = config.options["sourceHeight"] == "true" ? cgImage.height : config.height
-        let width = max(64, (targetWidth / 2) * 2)
-        let height = max(64, (targetHeight / 2) * 2)
+    private func makePixelBuffer(from cgImage: CGImage, targetWidth: Int?, targetHeight: Int?) -> CVPixelBuffer? {
+        let aspect = Double(cgImage.width) / Double(cgImage.height)
+        let requestedWidth = targetWidth ?? targetHeight.map { Int(Double($0) * aspect) } ?? cgImage.width
+        let requestedHeight = targetHeight ?? targetWidth.map { Int(Double($0) / aspect) } ?? cgImage.height
+        let width = max(64, (requestedWidth / 2) * 2)
+        let height = max(64, (requestedHeight / 2) * 2)
         guard let pixelBuffer = allocatePixelBuffer(width: width, height: height) else {
             return nil
         }
@@ -288,110 +292,6 @@ public final class Ricoh360SurfaceProducer: NSObject, NativeSurfaceProducer {
         let status = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBuffer)
         guard status == kCVReturnSuccess else { return nil }
         return pixelBuffer
-    }
-}
-
-/// Lightweight HTTP MJPEG reader for direct `options["url"]` streaming on iOS.
-private final class Ricoh360DirectMJPEGStream: NSObject, URLSessionDataDelegate {
-    private static let startMarker = Data([0xFF, 0xD8])
-    private static let endMarker = Data([0xFF, 0xD9])
-    private static let maxBufferBytes = 8 * 1024 * 1024
-
-    private let request: URLRequest
-    private let onFrame: (Ricoh360DirectMJPEGStream, CGImage) -> Void
-    private let decodeQueue = DispatchQueue(label: "app.capgo.ricoh360.mjpeg.decode", qos: .userInitiated)
-    private let delegateQueue: OperationQueue = {
-        let queue = OperationQueue()
-        queue.name = "app.capgo.ricoh360.mjpeg.session"
-        queue.maxConcurrentOperationCount = 1
-        return queue
-    }()
-
-    private var session: URLSession?
-    private var task: URLSessionDataTask?
-    private var buffer = Data()
-
-    init(request: URLRequest, onFrame: @escaping (Ricoh360DirectMJPEGStream, CGImage) -> Void) {
-        self.request = request
-        self.onFrame = onFrame
-        super.init()
-    }
-
-    func start() {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 10
-        config.waitsForConnectivity = false
-        let session = URLSession(configuration: config, delegate: self, delegateQueue: delegateQueue)
-        self.session = session
-        let dataTask = session.dataTask(with: request)
-        self.task = dataTask
-        dataTask.resume()
-    }
-
-    func stop() {
-        task?.cancel()
-        task = nil
-        session?.invalidateAndCancel()
-        session = nil
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard let response = dataTask.response as? HTTPURLResponse,
-              (200...299).contains(response.statusCode) else {
-            return
-        }
-
-        if buffer.count + data.count > Self.maxBufferBytes {
-            buffer.removeAll(keepingCapacity: true)
-        }
-        buffer.append(data)
-
-        extractFrames()
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        session.invalidateAndCancel()
-    }
-
-    private func extractFrames() {
-        while true {
-            guard let startRange = buffer.range(of: Self.startMarker) else {
-                if buffer.count > 1 {
-                    buffer.removeSubrange(buffer.startIndex..<(buffer.endIndex - 1))
-                }
-                return
-            }
-
-            if startRange.lowerBound > buffer.startIndex {
-                buffer.removeSubrange(buffer.startIndex..<startRange.lowerBound)
-            }
-
-            let searchStart = buffer.index(buffer.startIndex, offsetBy: 2, limitedBy: buffer.endIndex) ?? buffer.endIndex
-            guard searchStart < buffer.endIndex,
-                  let endRange = buffer.range(of: Self.endMarker, options: [], in: searchStart..<buffer.endIndex) else {
-                return
-            }
-
-            let frameData = Data(buffer[buffer.startIndex..<endRange.upperBound])
-            buffer.removeSubrange(buffer.startIndex..<endRange.upperBound)
-            decodeAndEmit(frameData)
-        }
-    }
-
-    private func decodeAndEmit(_ frameData: Data) {
-        decodeQueue.async { [weak self] in
-            guard let self,
-                  let provider = CGDataProvider(data: frameData as CFData),
-                  let cgImage = CGImage(
-                    jpegDataProviderSource: provider,
-                    decode: nil,
-                    shouldInterpolate: true,
-                    intent: .defaultIntent
-                  ) else {
-                return
-            }
-            self.onFrame(self, cgImage)
-        }
     }
 }
 

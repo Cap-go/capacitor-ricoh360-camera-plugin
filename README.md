@@ -99,7 +99,7 @@ npx cap sync
 
 For script tags, load the native-surface bundle before starting a canvas preview. Worker mode is opt-in. With `useWorker: true`, use a fresh canvas for each session because transferring a canvas is irreversible.
 
-Use `Ricoh360PreviewSurface` (powered by `@capgo/capacitor-native-surface`, Mode A `ricoh360-preview` producer) to render decoded Ricoh Theta MJPEG live preview frames directly into a standard DOM `<canvas>` without making the WebView transparent. This enables CSS clipping, modals/overlays on top of the preview, and WebGL 360° projection in the DOM.
+In direct `url` mode, use `Ricoh360PreviewSurface` (powered by `@capgo/capacitor-native-surface`, Mode A `ricoh360-preview` producer) to render decoded Ricoh Theta MJPEG live preview frames directly into a standard DOM `<canvas>` without making the WebView transparent. This enables CSS clipping, modals/overlays on top of the preview, and WebGL 360° projection in the DOM.
 
 ```ts
 import { Ricoh360PreviewSurface } from '@capgo/capacitor-ricoh360';
@@ -107,7 +107,7 @@ import { Ricoh360PreviewSurface } from '@capgo/capacitor-ricoh360';
 const canvas = document.querySelector<HTMLCanvasElement>('#ricoh-canvas')!;
 const surface = new Ricoh360PreviewSurface(canvas, {
   // Optional: connect directly to a Ricoh Theta camera or MJPEG stream URL.
-  // Omit `url` to receive frames published by `Ricoh360Camera.livePreview()`.
+  // Without url, start Ricoh360Camera.livePreview with displayInFront: false.
   url: 'http://192.168.1.1',
   width: 1024,
   height: 512,
@@ -118,6 +118,12 @@ await surface.start();
 // Later:
 await surface.stop();
 ```
+
+Without `url`, start `Ricoh360Camera.livePreview()` with `displayInFront: false`. This mode shares its frames and keeps the legacy native view behind the canvas. Only direct mode avoids the legacy WebView transparency setup.
+
+For direct streams, `await surface.setUrl(url)` returns `{ connected: true }` when native startup is accepted. An invalid URL returns `{ connected: false }` and leaves the current stream unchanged. Before startup a valid URL is saved for later and returns `{ connected: false }`. Use `await surface.getStatus()` for the camera stream state (`idle`, `connecting`, `streaming`, or `error`) and optional error message. `onError` covers surface transport and decoder errors.
+
+On iOS, specifying only one dimension preserves the source aspect ratio with even pixel sizes. Enabling `autoResize` updates both dimensions on canvas resize. Android keeps the encoder size fixed for the session.
 
 ## API
 

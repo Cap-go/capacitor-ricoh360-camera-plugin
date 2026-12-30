@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 
 const require = createRequire(import.meta.url);
 assert.ok(require('../dist/plugin.cjs.js').Ricoh360Camera);
-const context = { capacitorExports: { registerPlugin: (name) => ({ name }), WebPlugin: class {} } };
+const context = { URL, capacitorExports: { registerPlugin: (name) => ({ name }), WebPlugin: class {} } };
 runInNewContext(readFileSync(new URL('../dist/plugin.js', import.meta.url), 'utf8'), context);
 const { Ricoh360Camera, Ricoh360PreviewSurface } = context.capacitorRicoh360Camera;
 assert.ok(Ricoh360Camera);
@@ -37,7 +37,9 @@ context.capacitorNativeSurface = {
     requestKeyFrame() {
       events.push('keyframe');
     }
-    async sendCommand(command) {
+    async sendCommand(command, payload) {
+      if (command === 'setUrl') return { result: { connected: payload.url === 'http://camera' } };
+      if (command === 'getStatus') return { result: { state: 'error', error: 'HTTP 403' } };
       events.push(command);
     }
   },
@@ -62,3 +64,20 @@ await surface.start();
 await surface.refresh();
 await surface.stop();
 assert.deepEqual(events.slice(-5), ['starting', 'started', 'keyframe', 'refresh', 'stop']);
+
+assert.equal((await surface.getStatus()).state, 'idle');
+assert.equal((await surface.setUrl('http://saved')).connected, false);
+assert.equal(surface.url, 'http://saved');
+await surface.start();
+assert.equal((await surface.setUrl('http://camera')).connected, true);
+for (const url of ['', '/relative', 'file:///local', 'http://', 'http://rejected']) {
+  assert.equal((await surface.setUrl(url)).connected, false);
+  assert.equal(surface.url, 'http://camera');
+}
+const status = await surface.getStatus();
+assert.equal(status.state, 'error');
+assert.equal(status.error, 'HTTP 403');
+await surface.disconnectStream();
+assert.equal(surface.url, undefined);
+assert.equal(events.at(-1), 'disconnect');
+await surface.stop();

@@ -18,6 +18,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -51,6 +52,8 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
     private final AtomicReference<Bitmap> pendingBitmap = new AtomicReference<>();
     private final AtomicReference<Bitmap> lastDrawnBitmap = new AtomicReference<>();
     private final Object streamLock = new Object();
+    private String streamState = "idle";
+    private String streamError;
     private final Paint drawPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
 
     @Nullable
@@ -111,7 +114,12 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
 
         String url = options.get("url");
         if (url != null && !url.trim().isEmpty()) {
-            startDirectStream(url.trim(), options.get("method"));
+            if (!startDirectStream(url.trim(), options.get("method"))) {
+                synchronized (streamLock) {
+                    streamState = "error";
+                    streamError = "Invalid stream URL";
+                }
+            }
         }
     }
 
@@ -152,12 +160,23 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
                     return Collections.singletonMap("connected", false);
                 }
                 String trimmed = url.trim();
-                startDirectStream(trimmed, payload.get("method"));
+                if (!startDirectStream(trimmed, payload.get("method"))) {
+                    return Collections.singletonMap("connected", false);
+                }
                 Map<String, Object> res = new HashMap<>();
                 res.put("connected", true);
                 res.put("url", trimmed);
                 return res;
             }
+            case "getStatus":
+                synchronized (streamLock) {
+                    Map<String, Object> status = new HashMap<>();
+                    status.put("state", streamState);
+                    if (streamError != null) {
+                        status.put("error", streamError);
+                    }
+                    return status;
+                }
             case "disconnect":
             case "stopStream": {
                 stopDirectStream();
@@ -286,25 +305,43 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
         return new Rect(0, 0, dstW, dstH);
     }
 
-    private void startDirectStream(@NonNull String urlString, @Nullable String method) {
-        stopDirectStream();
-        if (!running.get()) {
-            return;
+    private boolean startDirectStream(@NonNull String urlString, @Nullable String method) {
+        final URL url;
+        try {
+            URI uri = new URI(urlString);
+            if (
+                uri.getHost() == null ||
+                uri.getPort() > 65535 ||
+                !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+            ) {
+                return false;
+            }
+            url = uri.toURL();
+        } catch (Exception invalidUrl) {
+            return false;
         }
-
-        final Object token = new Object();
         synchronized (streamLock) {
+            if (!running.get()) {
+                return false;
+            }
+            stopDirectStream();
+            Object token = new Object();
             directStreamToken = token;
+            streamState = "connecting";
+            directStreamThread = new Thread(() -> runDirectStreamLoop(token, url, method), "Ricoh360Surface-MJPEG");
+            directStreamThread.setDaemon(true);
+            directStreamThread.start();
+            return true;
         }
+    }
 
-        Thread thread = new Thread(() -> runDirectStreamLoop(token, urlString, method), "Ricoh360Surface-MJPEG");
-        thread.setDaemon(true);
+    private void failStream(Object token, String error) {
         synchronized (streamLock) {
             if (directStreamToken == token) {
-                directStreamThread = thread;
+                streamState = "error";
+                streamError = error;
             }
         }
-        thread.start();
     }
 
     private void stopDirectStream() {
@@ -312,6 +349,8 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
         Thread thread;
         synchronized (streamLock) {
             directStreamToken = null;
+            streamState = "idle";
+            streamError = null;
             connection = directStreamConnection;
             directStreamConnection = null;
             thread = directStreamThread;
@@ -327,10 +366,9 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
         }
     }
 
-    private void runDirectStreamLoop(@NonNull Object token, @NonNull String urlString, @Nullable String method) {
+    private void runDirectStreamLoop(@NonNull Object token, @NonNull URL initialUrl, @Nullable String method) {
         HttpURLConnection connection = null;
         try {
-            URL initialUrl = new URL(urlString);
             String explicitMethod = method != null ? method.toUpperCase(Locale.ROOT) : null;
             String path = initialUrl.getPath() != null ? initialUrl.getPath().replaceAll("^/+|/+$", "") : "";
             boolean isOscRoot = path.isEmpty();
@@ -339,8 +377,7 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
 
             URL targetUrl = initialUrl;
             if (useOscPost && isOscRoot) {
-                String base = urlString.endsWith("/") ? urlString.substring(0, urlString.length() - 1) : urlString;
-                targetUrl = new URL(base + "/osc/commands/execute");
+                targetUrl = new URL(initialUrl, "/osc/commands/execute");
             }
 
             connection = (HttpURLConnection) targetUrl.openConnection();
@@ -372,15 +409,17 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
 
             int responseCode = connection.getResponseCode();
             if (responseCode < 200 || responseCode >= 300) {
-                Log.w(TAG, "Direct MJPEG stream returned HTTP " + responseCode);
+                failStream(token, "HTTP " + responseCode);
                 return;
             }
 
             try (InputStream inputStream = connection.getInputStream()) {
                 readMjpegFrames(token, inputStream);
+                failStream(token, "Stream ended");
             }
         } catch (Throwable t) {
             if (running.get() && directStreamToken == token) {
+                failStream(token, t.getClass().getSimpleName());
                 Log.w(TAG, "Direct MJPEG stream error", t);
             }
         } finally {
@@ -432,8 +471,12 @@ public class Ricoh360SurfaceProducer implements NativeSurfaceProducer {
                         if (directStreamToken != token) {
                             return;
                         }
+                        streamState = "streaming";
+                        streamError = null;
                         enqueueBitmap(bitmap);
                     }
+                } else {
+                    failStream(token, "Invalid JPEG frame");
                 }
                 offset = frameEndExclusive;
             }
