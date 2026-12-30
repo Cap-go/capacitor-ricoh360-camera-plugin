@@ -124,10 +124,13 @@ export class Ricoh360PreviewSurface {
     return this._lastTelemetry;
   }
 
-  private schedule(operation: () => Promise<void>): Promise<void> {
+  private schedule<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.lifecycle.then(operation);
-    // Keep later operations usable after a failed start or stop.
-    this.lifecycle = result.catch(() => undefined);
+    // Keep later operations usable after a failed operation.
+    this.lifecycle = result.then(
+      () => undefined,
+      () => undefined,
+    );
     return result;
   }
 
@@ -198,8 +201,11 @@ export class Ricoh360PreviewSurface {
    * Connect or switch the producer's direct HTTP MJPEG stream URL.
    * `connected` indicates native acceptance. Before start, a valid URL is saved and returns false.
    */
-  public async setUrl(url: string, method?: 'POST' | 'GET'): Promise<{ connected: boolean }> {
-    await this.lifecycle;
+  public setUrl(url: string, method?: 'POST' | 'GET'): Promise<{ connected: boolean }> {
+    return this.schedule(() => this.applyUrl(url, method));
+  }
+
+  private async applyUrl(url: string, method?: 'POST' | 'GET'): Promise<{ connected: boolean }> {
     url = url.trim();
     try {
       const parsed = new URL(url);
@@ -243,14 +249,12 @@ export class Ricoh360PreviewSurface {
    * Stop the producer's direct HTTP MJPEG stream while continuing to receive frames
    * from `Ricoh360Camera.livePreview()`.
    */
-  public async disconnectStream(): Promise<void> {
-    await this.lifecycle;
-    this._url = undefined;
-    this._method = undefined;
-
-    if (this.client) {
-      await this.client.sendCommand('disconnect');
-    }
+  public disconnectStream(): Promise<void> {
+    return this.schedule(async () => {
+      this._url = undefined;
+      this._method = undefined;
+      await this.client?.sendCommand('disconnect');
+    });
   }
 
   /**

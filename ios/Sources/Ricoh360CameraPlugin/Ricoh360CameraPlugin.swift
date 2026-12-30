@@ -153,16 +153,23 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
 
                 let config = URLSessionConfiguration.default
                 config.timeoutIntervalForRequest = 5
-                config.waitsForConnectivity = false
+                config.waitsForConnectivity = true
 
                 plugin?.requestLocalNetworkPermission { [weak self] granted in
-                    guard let self = self else { return }
+                    guard let self, self.task == nil else { return }
 
                     if granted {
                         let session = URLSession(configuration: config, delegate: self, delegateQueue: OperationQueue.main)
-                        self.task = session.dataTask(with: self.request)
-                        self.task?.resume()
+                        let task = session.dataTask(with: self.request)
+                        self.task = task
                         self.isLivePreviewing = true
+                        // The request idle timeout does not bound connectivity waiting.
+                        // Limit startup only so a healthy MJPEG stream can stay open.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + config.timeoutIntervalForRequest) { [weak task] in
+                            guard let task, task.countOfBytesReceived == 0 else { return }
+                            task.cancel()
+                        }
+                        task.resume()
                     } else {
                         self.imageCompletion?(nil, HttpStreamError.badResponse)
                     }

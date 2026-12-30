@@ -12,6 +12,7 @@ const { Ricoh360Camera, Ricoh360PreviewSurface } = context.capacitorRicoh360Came
 assert.ok(Ricoh360Camera);
 
 const events = [];
+let startupOptions;
 let release;
 const pending = new Promise((resolve) => {
   release = resolve;
@@ -20,6 +21,7 @@ let fail = false;
 context.capacitorNativeSurface = {
   NativeSurfaceClient: class {
     constructor(canvas, options) {
+      startupOptions = options.options;
       assert.equal(options.useWorker, false);
       assert.equal(options.options.sourceWidth, 'false');
       assert.equal(options.options.sourceHeight, 'true');
@@ -80,4 +82,16 @@ assert.equal(status.error, 'HTTP 403');
 await surface.disconnectStream();
 assert.equal(surface.url, undefined);
 assert.equal(events.at(-1), 'disconnect');
+await surface.stop();
+
+await surface.start();
+const change = surface.setUrl('http://camera', 'GET');
+const disconnect = surface.disconnectStream();
+const [reply] = await Promise.all([change, disconnect]);
+assert.equal(reply.connected, true);
+assert.equal(surface.url, undefined);
+await surface.stop();
+await surface.start();
+assert.equal(startupOptions.url, undefined);
+assert.equal(startupOptions.method, undefined);
 await surface.stop();
