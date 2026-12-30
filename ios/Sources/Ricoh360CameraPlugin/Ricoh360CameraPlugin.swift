@@ -3,6 +3,11 @@ import Capacitor
 import AVKit
 import UIKit
 import Network
+#if canImport(CapgoNativeSurfaceCore)
+import CapgoNativeSurfaceCore
+#elseif canImport(CapgoCapacitorNativeSurface)
+import CapgoCapacitorNativeSurface
+#endif
 
 /**
  * Please read the Capacitor iOS Plugin Development Guide
@@ -60,6 +65,15 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
         config.waitsForConnectivity = true
         self.session = URLSession(configuration: config, delegate: nil, delegateQueue: OperationQueue.main)
         super.init()
+    }
+
+    override public func load() {
+        super.load()
+        #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+        NativeSurfaceRegistry.shared.registerProducer(type: "ricoh360-preview") {
+            Ricoh360SurfaceProducer()
+        }
+        #endif
     }
 
     struct CameraInfo: Decodable {
@@ -306,6 +320,7 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
             self.httpStream?.startLivePreview { [weak self] (image: UIImage?, _: Error?) in
                 guard let self = self else { return }
                 if let image = image {
+                    Ricoh360FrameBus.shared.publish(image: image)
                     DispatchQueue.main.async {
                         self.previewView?.image = image
                     }

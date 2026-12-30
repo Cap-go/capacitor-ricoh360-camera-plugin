@@ -33,7 +33,7 @@ We build, improve and fix our plugins with heavy use of AI, so issues usually ge
 - **Foldable ready**: tested on iPhone Duo. See [Foldables, tablets and split screen](#foldables-tablets-and-split-screen).
 - **Connect**: `initialize()` with the camera URL.
 - **Capture**: `capturePicture()` takes a photo.
-- **Live preview**: `livePreview()` and `stopLivePreview()`.
+- **Live preview**: `livePreview()` and `stopLivePreview()`, plus GPU-to-Canvas Mode A streaming via `Ricoh360PreviewSurface` (`@capgo/capacitor-native-surface`).
 - **Files**: `listFiles()` and `getCameraAsset()` read media stored on the camera.
 - **Settings and commands**: `readSettings()`, `setSettings()` and `sendCommand()` for raw camera API calls.
 - **Platforms**: iOS and Android. Not available on web.
@@ -93,6 +93,28 @@ If you prefer Manual Setup, install the plugin by running the following commands
 ```bash
 npm install @capgo/capacitor-ricoh360
 npx cap sync
+```
+
+## GPU-to-Canvas Live Preview (`Ricoh360PreviewSurface`)
+
+Use `Ricoh360PreviewSurface` (powered by `@capgo/capacitor-native-surface`, Mode A `ricoh360-preview` producer) to render decoded Ricoh Theta MJPEG live preview frames directly into a standard DOM `<canvas>` without making the WebView transparent. This enables CSS clipping, modals/overlays on top of the preview, and WebGL 360° projection in the DOM.
+
+```ts
+import { Ricoh360PreviewSurface } from '@capgo/capacitor-ricoh360';
+
+const canvas = document.querySelector<HTMLCanvasElement>('#ricoh-canvas')!;
+const surface = new Ricoh360PreviewSurface(canvas, {
+  // Optional: connect directly to a Ricoh Theta camera or MJPEG stream URL.
+  // Omit `url` to receive frames published by `Ricoh360Camera.livePreview()`.
+  url: 'http://192.168.1.1',
+  width: 1024,
+  height: 512,
+  fps: 30,
+});
+
+await surface.start();
+// Later:
+await surface.stop();
 ```
 
 ## API
