@@ -1,3 +1,13 @@
+export interface Ricoh360CameraConfig {
+  /**
+   * Compile in the GPU-to-canvas live preview (`Ricoh360PreviewSurface`, built on Native Surface).
+   * Disabled by default. Run `bunx cap sync` and rebuild the native app after changing it.
+   * Nothing else to install: the sync hook adds the native code on iOS and Android.
+   * @default false
+   */
+  nativeSurface?: boolean;
+}
+
 export interface InitializeOptions {
   url: string;
 }

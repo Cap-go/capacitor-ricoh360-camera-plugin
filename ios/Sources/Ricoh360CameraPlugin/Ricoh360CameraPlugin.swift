@@ -8,6 +8,9 @@ import CapgoNativeSurfaceCore
 #elseif canImport(CapgoCapacitorNativeSurface)
 import CapgoCapacitorNativeSurface
 #endif
+#if canImport(CapacitorNativeSurfacePlugin)
+import CapacitorNativeSurfacePlugin
+#endif
 
 /**
  * Please read the Capacitor iOS Plugin Development Guide
@@ -73,6 +76,10 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
         NativeSurfaceRegistry.shared.registerProducer(type: "ricoh360-preview") {
             Ricoh360SurfaceProducer()
         }
+        #endif
+        #if canImport(CapacitorNativeSurfacePlugin) || canImport(CapgoCapacitorNativeSurface)
+        // Apps turn this on with plugins.Ricoh360Camera.nativeSurface; they never register NativeSurface themselves.
+        CapacitorNativeSurfacePlugin.ensureRegistered(on: bridge)
         #endif
     }
 

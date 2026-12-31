@@ -7,7 +7,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Thread-safe static frame bus distributing decoded Ricoh 360 live preview {@link Bitmap}
- * frames from {@link Ricoh360CameraPlugin} to active {@link Ricoh360SurfaceProducer} instances.
+ * frames from {@link Ricoh360CameraPlugin} to active {@code Ricoh360SurfaceProducer} instances.
  */
 public final class Ricoh360FrameBus {
 

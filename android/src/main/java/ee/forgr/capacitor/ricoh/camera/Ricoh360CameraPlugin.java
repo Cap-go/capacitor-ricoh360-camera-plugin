@@ -1,6 +1,5 @@
 package java.ee.forgr.capacitor.ricoh.camera;
 
-import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -8,9 +7,6 @@ import android.util.Base64;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import app.capgo.nativesurface.core.NativeSurfaceManager;
-import app.capgo.nativesurface.core.NativeSurfaceProducerFactory;
-import app.capgo.nativesurface.core.NativeSurfaceRegistry;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -51,11 +47,7 @@ public class Ricoh360CameraPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
-        Context appContext = getContext() != null ? getContext().getApplicationContext() : null;
-        if (appContext != null) {
-            NativeSurfaceManager.setApplicationContext(appContext);
-        }
-        NativeSurfaceRegistry.registerProducer("ricoh360-preview", (NativeSurfaceProducerFactory) Ricoh360SurfaceProducer::new);
+        Ricoh360SurfaceRegistration.register(getContext(), getBridge());
     }
 
     @PluginMethod

@@ -59,7 +59,7 @@ The most complete doc is available here: https://capgo.app/docs/plugins/ricoh360
 v9 of `@capgo/capacitor-ricoh360` targets Capacitor 9. Update Capacitor and this plugin together, then sync the native projects:
 
 ```bash
-npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-ricoh360@^9.0.0 @capgo/capacitor-native-surface@^9.0.0
+npm install @capacitor/core@^9.0.0 @capacitor/cli@^9.0.0 @capacitor/ios@^9.0.0 @capacitor/android@^9.0.0 @capgo/capacitor-ricoh360@^9.0.0
 npx cap sync
 ```
 
@@ -88,14 +88,33 @@ Then use the following prompt:
 Use the `capacitor-plugins` skill from `cap-go/capacitor-skills` to install the `@capgo/capacitor-ricoh360` plugin in my project.
 ```
 
-For new installs and upgrades, add both plugins as direct app dependencies so Capacitor sync can register the Android project and local iOS pod.
-
 ```bash
-npm install @capgo/capacitor-ricoh360 @capgo/capacitor-native-surface@^9.0.0
-npx cap sync
+bun add @capgo/capacitor-ricoh360
+bunx cap sync
 ```
 
 ## GPU-to-Canvas Live Preview (`Ricoh360PreviewSurface`)
+
+Turn it on in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS and Android. Apps using only the standard camera API leave it off and ship no extra code.
+
+```ts
+import type { CapacitorConfig } from '@capacitor/cli';
+import type { Ricoh360CameraConfig } from '@capgo/capacitor-ricoh360';
+
+const config: CapacitorConfig = {
+  plugins: {
+    Ricoh360Camera: {
+      nativeSurface: true,
+    } satisfies Ricoh360CameraConfig,
+  },
+};
+
+export default config;
+```
+
+```sh
+bunx cap sync
+```
 
 For script tags, load the native-surface bundle before starting a canvas preview. Worker mode is opt-in. With `useWorker: true`, use a fresh canvas for each session because transferring a canvas is irreversible.
 
