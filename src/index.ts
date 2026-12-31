@@ -7,4 +7,5 @@ const Ricoh360Camera = registerPlugin<Ricoh360CameraPlugin>('Ricoh360Camera', {
 });
 
 export * from './definitions';
+export * from './surface';
 export { Ricoh360Camera };

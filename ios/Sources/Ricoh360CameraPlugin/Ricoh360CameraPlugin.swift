@@ -3,6 +3,11 @@ import Capacitor
 import AVKit
 import UIKit
 import Network
+#if canImport(CapgoNativeSurfaceCore)
+import CapgoNativeSurfaceCore
+#elseif canImport(CapgoCapacitorNativeSurface)
+import CapgoCapacitorNativeSurface
+#endif
 
 /**
  * Please read the Capacitor iOS Plugin Development Guide
@@ -38,7 +43,7 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
         let scrollBackground: UIColor?
     }
     private var cameraUrl: String = "http://192.168.1.1"
-    private var httpStream: HttpStream?
+    private var httpStream: Ricoh360DirectMJPEGStream?
     private var connection: NWConnection?
     private var browser: NWBrowser?
     private var permissionCompletion: ((Bool) -> Void)?
@@ -57,9 +62,18 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
     override init() {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 5
-        config.waitsForConnectivity = true
+        config.waitsForConnectivity = false
         self.session = URLSession(configuration: config, delegate: nil, delegateQueue: OperationQueue.main)
         super.init()
+    }
+
+    override public func load() {
+        super.load()
+        #if canImport(CapgoNativeSurfaceCore) || canImport(CapgoCapacitorNativeSurface)
+        NativeSurfaceRegistry.shared.registerProducer(type: "ricoh360-preview") {
+            Ricoh360SurfaceProducer()
+        }
+        #endif
     }
 
     struct CameraInfo: Decodable {
@@ -95,116 +109,6 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
     struct CommandError: Decodable {
         let code: String
         let message: String
-    }
-
-    protocol HttpStreamProtocol: URLSessionDataDelegate {
-        init(request: URLRequest, plugin: Ricoh360CameraPlugin)
-        func startLivePreview(completion: @escaping (UIImage?, Error?) -> Void)
-        func stopLivePreview()
-    }
-
-    final class HttpStream: NSObject, HttpStreamProtocol {
-        enum HttpStreamError: Error {
-            case badResponse, parseImageProvider, parseCGImage
-        }
-
-        let startMarker = Data([0xFF, 0xD8])
-        let endMarker = Data([0xFF, 0xD9])
-        let queue = DispatchQueue(label: "com.ricoh.theta.stream.queue")
-
-        var buffer = Data()
-        var request: URLRequest
-        var task: URLSessionTask?
-        var isLivePreviewing: Bool = false
-        var imageCompletion: ((UIImage?, Error?) -> Void)?
-        weak var plugin: Ricoh360CameraPlugin?
-
-        deinit {
-            self.stopLivePreview()
-        }
-
-        required init(request: URLRequest, plugin: Ricoh360CameraPlugin) {
-            self.request = request
-            self.plugin = plugin
-            super.init()
-        }
-
-        func startLivePreview(completion: @escaping (UIImage?, Error?) -> Void) {
-            if !self.isLivePreviewing {
-                self.imageCompletion = completion
-                let payload = ["name": "camera.getLivePreview"]
-                self.request.httpBody = try? JSONEncoder().encode(payload)
-                self.request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                self.request.setValue("application/json", forHTTPHeaderField: "Accept")
-
-                let config = URLSessionConfiguration.default
-                config.timeoutIntervalForRequest = 5
-                config.waitsForConnectivity = true
-
-                plugin?.requestLocalNetworkPermission { [weak self] granted in
-                    guard let self = self else { return }
-
-                    if granted {
-                        let session = URLSession(configuration: config, delegate: self, delegateQueue: OperationQueue.main)
-                        self.task = session.dataTask(with: self.request)
-                        self.task?.resume()
-                        self.isLivePreviewing = true
-                    } else {
-                        self.imageCompletion?(nil, HttpStreamError.badResponse)
-                    }
-                }
-            }
-        }
-
-        func stopLivePreview() {
-            self.task?.cancel()
-        }
-
-        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-            guard let response = dataTask.response as? HTTPURLResponse, response.statusCode == 200 else {
-                self.imageCompletion?(nil, HttpStreamError.badResponse)
-                return
-            }
-
-            if data.range(of: self.startMarker) != nil {
-                self.buffer = Data()
-            }
-
-            self.buffer.append(data)
-
-            if data.range(of: self.endMarker) != nil {
-                self.parseFrame(self.buffer) { [weak self] image, error in
-                    guard let self = self else { return }
-                    self.imageCompletion?(image, error)
-                }
-            }
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            session.invalidateAndCancel()
-            self.isLivePreviewing = false
-            self.imageCompletion?(nil, error)
-        }
-
-        private func parseFrame(_ data: Data, _ completion: @escaping ((UIImage?, Error?) -> Void)) {
-            self.queue.async {
-                guard let imgProvider = CGDataProvider(data: data as CFData) else {
-                    completion(nil, HttpStreamError.parseImageProvider)
-                    return
-                }
-
-                guard let image = CGImage(
-                        jpegDataProviderSource: imgProvider,
-                        decode: nil,
-                        shouldInterpolate: true,
-                        intent: .defaultIntent) else {
-                    completion(nil, HttpStreamError.parseCGImage)
-                    return
-                }
-
-                completion(UIImage(cgImage: image), nil)
-            }
-        }
     }
 
     @objc func initialize(_ call: CAPPluginCall) {
@@ -298,26 +202,50 @@ public class Ricoh360CameraPlugin: CAPPlugin, CAPBridgedPlugin, URLSessionDataDe
                 }
             }
 
-            let url = URL(string: "\(self.cameraUrl)/osc/commands/execute")!
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-
-            self.httpStream = HttpStream(request: request, plugin: self)
-            self.httpStream?.startLivePreview { [weak self] (image: UIImage?, _: Error?) in
-                guard let self = self else { return }
-                if let image = image {
-                    DispatchQueue.main.async {
-                        self.previewView?.image = image
-                    }
-                }
-            }
+            self.startPreviewStream()
         }
         call.resolve(["preview": "Started"])
     }
 
+    private func startPreviewStream() {
+        self.endPreviewStream()
+        guard let request = Ricoh360DirectMJPEGStream.buildStreamRequest(
+            urlString: "\(self.cameraUrl)/osc/commands/execute", method: "POST"
+        ) else { return }
+
+        let stream = Ricoh360DirectMJPEGStream(request: request, onError: { _, error in
+            print("Live preview: \(error)")
+        }, onFrame: { [weak self] stream, frame in
+            DispatchQueue.main.async {
+                guard let self, self.httpStream === stream else { return }
+                let image = UIImage(cgImage: frame)
+                Ricoh360FrameBus.shared.publish(image: image)
+                self.previewView?.image = image
+            }
+        })
+        self.httpStream = stream
+        // Bonjour readiness and the preflight timeout can both signal permission.
+        var pending = true
+        self.requestLocalNetworkPermission { [weak self, weak stream] granted in
+            guard pending, let stream, self?.httpStream === stream else { return }
+            pending = false
+            if granted { stream.start() }
+        }
+    }
+
+    deinit {
+        httpStream?.stop()
+    }
+
+    private func endPreviewStream() {
+        httpStream?.stop()
+        httpStream = nil
+        Ricoh360FrameBus.shared.clearLatestFrame()
+    }
+
     @objc func stopLivePreview(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            self.httpStream?.stopLivePreview()
+            self.endPreviewStream()
             self.previewView?.removeFromSuperview()
             self.previewView = nil
 

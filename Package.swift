@@ -10,13 +10,15 @@ let package = Package(
             targets: ["Ricoh360CameraPlugin"])
     ],
     dependencies: [
-        .package(url: "https://github.com/ionic-team/capacitor.git", from: "9.0.0")
+        .package(url: "https://github.com/ionic-team/capacitor.git", from: "9.0.0"),
+        .package(url: "https://github.com/Cap-go/capacitor-native-surface.git", from: "9.0.0")
     ],
     targets: [
         .target(
             name: "Ricoh360CameraPlugin",
             dependencies: [
-                .product(name: "Capacitor", package: "capacitor")
+                .product(name: "Capacitor", package: "capacitor"),
+                .product(name: "CapgoNativeSurfaceCore", package: "capacitor-native-surface")
             ],
             path: "ios/Sources/Ricoh360CameraPlugin"),
         .testTarget(

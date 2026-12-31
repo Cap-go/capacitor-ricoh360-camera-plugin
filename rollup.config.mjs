@@ -8,6 +8,16 @@ export default {
       globals: {
         '@capacitor/core': 'capacitorExports',
       },
+      plugins: [
+        {
+          name: 'lazy-native-surface-global',
+          renderDynamicImport({ targetModuleId }) {
+            if (targetModuleId === '@capgo/capacitor-native-surface') {
+              return { left: 'Promise.resolve(globalThis.capacitorNativeSurface ?? import(', right: '))' };
+            }
+          },
+        },
+      ],
       sourcemap: true,
       inlineDynamicImports: true,
     },
@@ -18,5 +28,5 @@ export default {
       inlineDynamicImports: true,
     },
   ],
-  external: ['@capacitor/core'],
+  external: ['@capacitor/core', '@capgo/capacitor-native-surface'],
 };

@@ -51,7 +51,7 @@
     "prettier": "prettier-pretty-check \"**/*.{css,html,ts,js,java}\" --plugin=prettier-plugin-java",
     "swiftlint": "node-swiftlint",
     "docgen": "docgen --api Ricoh360CameraPlugin --output-readme README.md --output-json dist/docs.json",
-    "build": "bun run clean && bun run docgen && tsc && rollup -c rollup.config.mjs",
+    "build": "bun run clean && bun run docgen && tsc && rollup -c rollup.config.mjs && node scripts/check-preview-surface.mjs",
     "clean": "rimraf ./dist",
     "watch": "tsc --watch",
     "prepublishOnly": "bun run build",
@@ -62,6 +62,7 @@
     "changelog:ai": "node scripts/generate-ai-changelog.mjs"
   },
   "devDependencies": {
+    "@capgo/capacitor-native-surface": "^9.0.0",
     "@capacitor/android": "^9.0.0",
     "@capacitor/core": "^9.0.0",
     "@capacitor/docgen": "^0.3.1",
@@ -81,6 +82,7 @@
     "prettier-pretty-check": "^0.2.0"
   },
   "peerDependencies": {
+    "@capgo/capacitor-native-surface": "^9.0.0",
     "@capacitor/core": "^9.0.0"
   },
   "prettier": "@ionic/prettier-config",
