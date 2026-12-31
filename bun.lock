@@ -5,7 +5,7 @@
     "": {
       "name": "@capgo/capacitor-ricoh360",
       "dependencies": {
-        "@capgo/capacitor-native-surface": "^9.0.0",
+        "@capgo/capacitor-native-surface": "^9.1.0",
       },
       "devDependencies": {
         "@capacitor/android": "^9.0.0",
@@ -48,7 +48,7 @@
 
     "@capacitor/ios": ["@capacitor/ios@9.0.0", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-7gpian5iCiUzWNDFbPDEr9Du7cyvgwLR1+bG2gbaow0hyscW1Smg0gihtFtyf4L2ojLy69+1wrgIJYa9RPzQ3Q=="],
 
-    "@capgo/capacitor-native-surface": ["@capgo/capacitor-native-surface@9.0.0", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-b6Hb16jAaL+WJkfENjx/Tr9JtXFsg5IYwwM3B1WXq03E9GyC5RENmdQ77lpTV6vvPRo1bxn3cVRY7kKulxCcsQ=="],
+    "@capgo/capacitor-native-surface": ["@capgo/capacitor-native-surface@9.1.0", "", { "peerDependencies": { "@capacitor/core": "^9.0.0" } }, "sha512-b3uEWd3f+kG0anErTMM4kHTn3qcyKsY8AN8rtKJnNNZ5COfH+Nz6cW88C38oPyQ3paUSzOM/TYsVp4qJDCu9EQ=="],
 
     "@chevrotain/cst-dts-gen": ["@chevrotain/cst-dts-gen@11.0.3", "", { "dependencies": { "@chevrotain/gast": "11.0.3", "@chevrotain/types": "11.0.3", "lodash-es": "4.17.21" } }, "sha512-BvIKpRLeS/8UbfxXxgC33xOumsacaeCKAjAeLyOn7Pcp95HiRbrpl14S+9vaZLolnbssPIUuiUd8IvgkRyt6NQ=="],
 
