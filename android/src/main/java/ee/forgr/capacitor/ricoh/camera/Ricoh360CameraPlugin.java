@@ -28,7 +28,7 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "Ricoh360Camera")
 public class Ricoh360CameraPlugin extends Plugin {
 
-    private final String pluginVersion = "7.2.5";
+    private final String pluginVersion = "9.2.0";
 
     private String cameraUrl = "http://192.168.1.1";
     private ImageView previewView;
