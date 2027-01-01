@@ -95,7 +95,7 @@ bunx cap sync
 
 ## GPU-to-Canvas Live Preview (`Ricoh360PreviewSurface`)
 
-Turn it on in your Capacitor config, then sync. Nothing else to install or edit: the sync hook adds the native code on iOS and Android. Apps using only the standard camera API leave it off and ship no extra code.
+Turn it on in your Capacitor config, then sync. With Swift Package Manager and Gradle there is nothing else to install or edit: the sync hook adds the native code. CocoaPods needs one extra step, below. Apps using only the standard camera API leave it off and ship no extra code.
 
 ```ts
 import type { CapacitorConfig } from '@capacitor/cli';
@@ -113,8 +113,21 @@ export default config;
 ```
 
 ```sh
-bunx cap sync
+npx cap sync
 ```
+
+- **CocoaPods**: the sync hook only configures Swift Package Manager and Gradle. Install Native Surface in the app, then select this plugin's `NativeSurface` subspec in your app target in `ios/App/Podfile`, next to the generated pods, and sync again:
+
+  ```sh
+  npm install @capgo/capacitor-native-surface@^9.1.0
+  ```
+
+  ```ruby
+  pod 'CapgoCapacitorRicoh360/NativeSurface', :path => '../../node_modules/@capgo/capacitor-ricoh360'
+  ```
+
+- **Swift Package Manager** with this option on needs `@capacitor/cli` 9.1.1 or later.
+- **Upgrading**: Native Surface is now off until you set `nativeSurface: true`. If your app installed `@capgo/capacitor-native-surface` directly, set the option, and remove that dependency or upgrade it to `^9.1.0` (older versions lack the API this plugin calls).
 
 For script tags, load the native-surface bundle before starting a canvas preview. Worker mode is opt-in. With `useWorker: true`, use a fresh canvas for each session because transferring a canvas is irreversible.
 
