@@ -46,7 +46,7 @@ function checkRequirements() {
     : null;
   if (surface && !atLeast(surface, '9.1.0')) {
     throw new Error(
-      `The app installs @capgo/capacitor-native-surface ${surface}. Remove it: this plugin brings the version it needs.`,
+      `The app installs @capgo/capacitor-native-surface ${surface}. Remove it (this plugin brings the version it needs), or upgrade it to 9.1.0 or later if your own code imports it.`,
     );
   }
 }
