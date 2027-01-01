@@ -116,7 +116,7 @@ export default config;
 bunx cap sync
 ```
 
-Upgrading: Native Surface is now off until you set `nativeSurface: true`. If your app lists `@capgo/capacitor-native-surface` as its own dependency, remove it; this plugin brings it.
+Upgrading: Native Surface is now off until you set `nativeSurface: true`. If your app lists `@capgo/capacitor-native-surface` only for this plugin, remove it: this plugin brings it. Keep it (at 9.1.0 or later) only if your own code imports Native Surface.
 
 For script tags, load the native-surface bundle before starting a canvas preview. Worker mode is opt-in. With `useWorker: true`, use a fresh canvas for each session because transferring a canvas is irreversible.
 
@@ -424,6 +424,8 @@ Get the native Capacitor plugin version
 
 Construct a type with a set of properties K of type T
 
-<code>{ [P in K]: T; }</code>
+<code>{
+ [P in K]: T;
+ }</code>
 
 </docgen-api>
